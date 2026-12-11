@@ -1,17 +1,12 @@
 # Core: needed by every notebook
 torch>=2.2
-numpy>=1.26
-matplotlib>=3.8
-
-# Notebook 08: clustering and logistic-regression sentiment classifier
-scikit-learn>=1.4
 
 # Running the notebooks
 jupyter>=1.0
 ipykernel>=6.29
 nbconvert>=7.16
-ipywidgets>=8.1      # interactive sliders 
 
-# Optional: real-model cells (BERT, GPT-2) in notebooks 08 and 11.
+# Optional: real-model cells in notebook 12 (BERT and GPT-2).
 # These download about 1 GB of model weights on first run.
 # transformers>=4.40
+# scikit-learn>=1.4

@@ -22,16 +22,17 @@ Work through the notebooks in order. Each one builds on the one before.
 | # | Notebook | Concept | Main example | Status |
 |---|---|---|---|---|
 | 01 | [The big picture](notebooks/01_big_picture.ipynb) | Why attention was invented; the three building blocks | "I miss you" → "Tu me manques" | ✅ |
-| 02 | Word embeddings | Turning words into numbers | "coffee is hot", "tea is hot" | ⏳ |
+| 02 | [Word embeddings](notebooks/02_word_embeddings.ipynb) | Turning words into numbers | "coffee is hot", "tea is hot" | ✅ |
 | 03 | Positional encoding | Keeping track of word order | "dog bites man" vs "man bites dog" | ⏳ |
-| 04 | Similarity and softmax | Query, key, value; dot product; softmax; √d_k | library catalog search | ⏳ |
-| 05 | Self-attention by hand | The full matrix math, step by step | "sing a song" | ⏳ |
+| 04 | Similarity, softmax and Q/K/V | Dot product, cosine similarity, softmax, √d_k; query, key, value | a library catalog search | ⏳ |
+| 05 | Self-attention by hand | The full matrix math step by step, plus the residual connection | "sing a song" | ⏳ |
 | 06 | Self-attention in PyTorch | A `SelfAttention` class, checked against notebook 05 | "sing a song" | ⏳ |
 | 07 | Masked self-attention | Hiding future words | "sing a song" | ⏳ |
-| 08 | Encoder-only vs decoder-only | Understanding vs. generating text | movie reviews | ⏳ |
-| 09 | Cross-attention | Connecting an encoder and a decoder | "I like cats" → "Me gustan los gatos" | ⏳ |
-| 10 | Multi-head attention | Several attention heads in parallel | "sing a song" | ⏳ |
-| 11 | Mini transformer block | Everything together | "the cat drank the …" | ⏳ |
+| 08 | Cross-attention | Connecting an encoder and a decoder; teacher forcing | "I like cats" → "Me gustan los gatos" | ⏳ |
+| 09 | Multi-head attention | Several attention heads in parallel | "sing a song" | ⏳ |
+| 10 | A full transformer layer | Residuals, layer norm, feed-forward, stacking, output layer | "sing a song" | ⏳ |
+| 11 | Decoder-only transformers | How GPT and Llama learn and generate text | weekday names | ⏳ |
+| 12 | Encoder-only transformers | How BERT understands and classifies text | movie reviews | ⏳ |
 
 ## 1. The big picture
 
@@ -108,15 +109,83 @@ Attention needs the **whole sentence**. In *"The cat drank the milk because **it
 
 *Sources: [Transformer](https://arxiv.org/abs/1706.03762) (Tables 1–3, §5.2), [BERT](https://arxiv.org/abs/1810.04805) (§3), [GPT-3](https://arxiv.org/abs/2005.14165) (Table 2.1), [T5](https://arxiv.org/abs/1910.10683), [Llama 3](https://arxiv.org/abs/2407.21783) (Table 3). The 405B model was released as Llama 3.1.*
 
+
 ## 2. Word embeddings
 
-<!-- Notebook 02 -->
+📓 **Notebook:** [02_word_embeddings.ipynb](notebooks/02_word_embeddings.ipynb)
+
+### Words in, numbers out
+
+Neural networks only do arithmetic, so text is cut into **tokens** (words, pieces of words, symbols), and every token gets a list of numbers: its **embedding**. All the lists live in one **embedding table**, with one row per token.
+Multiplying a one-hot vector by the table picks out one row, which is why the embedding layer is a **lookup table**:
+
+![One-hot times the embedding table](assets/02_lookup_table.png)
+
+### Which numbers go in the table?
+
+**Random numbers** work, but they waste effort: *coffee* and *tea* are used the same way, yet nothing they learn is shared.
+
+![Random numbers](assets/02_random_numbers.png)
+
+**Several numbers per word** let a word capture different uses, like *"wonderful"* said happily or sarcastically:
+
+![Several numbers per word](assets/02_more_than_one_number.png)
+
+### Learning embeddings with a tiny network
+
+Before Transformers, small standalone networks such as [word2vec](https://arxiv.org/abs/1301.3781) (2013) were trained just to produce embeddings.
+The notebook trains a tiny one on *"coffee is hot"*, *"tea is hot"*, *"dogs can run"*, *"cats can run"*: each word must predict the word that comes next.
+
+![The tiny embedding network](assets/02_embedding_network.png)
+
+![Before and after training](assets/02_training_before_after.png)
+
+| Distance | Before training | After 200 steps |
+|---|---|---|
+| coffee – tea | 2.58 | **0.15** |
+| dogs – cats | 0.73 | **0.33** |
+| coffee – dogs | 1.88 | **5.44** |
+
+*coffee* and *tea* both have to predict "is", so training pulls them together. Nobody told the network they are drinks.
+Repeated from 30 different random starts, every run learns all 8 predictions, and both pairs always end up at least 2× closer to each other than coffee is to dogs.
+
+After training, the predictions are thrown away. The **embedding table** is what we keep.
+
+### How word2vec did it at scale
+
+word2vec used a window of neighbouring words with two training tasks: **CBOW** (the neighbours predict the middle word) and **skip-gram** (the middle word predicts each neighbour).
+**Negative sampling** ([Mikolov et al., Oct 2013](https://arxiv.org/abs/1310.4546)) makes training fast: each step updates only the correct word and *k* random wrong ones (5–20 for small datasets, 2–5 for large ones) instead of scoring the whole vocabulary.
+
+![word2vec's training tricks](assets/02_word2vec_tricks.png)
+
+### Adding words up loses their order
+
+Using several words as context helps, but adding their embeddings throws the order away. *"dog bites man"* and *"man bites dog"* give exactly the same sum. Positional encoding (section 3) fixes this.
+
+![Bag of words](assets/02_bag_of_words.png)
+
+### In real models
+
+| Model | Vocabulary | Numbers per token | Embedding table |
+|---|---|---|---|
+| BERT-base | 30,522 | 768 | 23,440,896 |
+| GPT-2 (small) | 50,257 | 768 | 38,597,376 |
+| Llama 3 8B | 128,256 | 4,096 | 525,336,576 |
+
+![Embedding table sizes](assets/02_embedding_table_sizes.png)
+
+**Calculation:** GPT-2's table is **38,597,376 / 124,439,808 = 31.0%** of the whole model. Llama 3 8B's input table is **525,336,576 / 8,030,261,248 = 6.5%**, and because `tie_word_embeddings` is false it has a separate output table of the same size.
+The Llama 3 paper rounds the vocabulary to 128,000; the config lists 128,256 rows (the extra 256 are reserved special tokens).
+
+*Sources: model config files for [GPT-2](https://huggingface.co/openai-community/gpt2/blob/main/config.json), [BERT-base](https://huggingface.co/google-bert/bert-base-uncased/blob/main/config.json) and [Llama 3 8B](https://huggingface.co/NousResearch/Meta-Llama-3-8B/blob/main/config.json) (public mirror; Meta's official repository requires a login); [word2vec](https://arxiv.org/abs/1301.3781); [negative sampling](https://arxiv.org/abs/1310.4546); [Llama 3 paper](https://arxiv.org/abs/2407.21783), Table 3. Total parameter counts were computed from the layer sizes in the configs.*
+
+*Further reading: Josh Starmer, The StatQuest Illustrated Guide to Neural Networks and AI, Chapter 9.*
 
 ## 3. Positional encoding
 
 <!-- Notebook 03 -->
 
-## 4. Similarity and softmax (Query, Key, Value)
+## 4. Similarity, softmax and Q/K/V
 
 <!-- Notebook 04 -->
 
@@ -132,21 +201,25 @@ Attention needs the **whole sentence**. In *"The cat drank the milk because **it
 
 <!-- Notebook 07 -->
 
-## 8. Encoder-only vs decoder-only transformers
+## 8. Cross-attention (encoder-decoder attention)
 
 <!-- Notebook 08 -->
 
-## 9. Cross-attention (encoder-decoder attention)
+## 9. Multi-head attention
 
 <!-- Notebook 09 -->
 
-## 10. Multi-head attention
+## 10. A full transformer layer
 
 <!-- Notebook 10 -->
 
-## 11. A mini transformer block
+## 11. Decoder-only transformers (GPT, Llama)
 
 <!-- Notebook 11 -->
+
+## 12. Encoder-only transformers (BERT)
+
+<!-- Notebook 12 -->
 
 ## Summary: attention types and architectures
 
