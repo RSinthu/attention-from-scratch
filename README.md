@@ -23,7 +23,7 @@ Work through the notebooks in order. Each one builds on the one before.
 |---|---|---|---|---|
 | 01 | [The big picture](notebooks/01_big_picture.ipynb) | Why attention was invented; the three building blocks | "I miss you" → "Tu me manques" | ✅ |
 | 02 | [Word embeddings](notebooks/02_word_embeddings.ipynb) | Turning words into numbers | "coffee is hot", "tea is hot" | ✅ |
-| 03 | Positional encoding | Keeping track of word order | "dog bites man" vs "man bites dog" | ⏳ |
+| 03 | [Positional encoding](notebooks/03_positional_encoding.ipynb) | Keeping track of word order | "dog bites man" vs "man bites dog" | ✅ |
 | 04 | Similarity, softmax and Q/K/V | Dot product, cosine similarity, softmax, √d_k; query, key, value | a library catalog search | ⏳ |
 | 05 | Self-attention by hand | The full matrix math step by step, plus the residual connection | "sing a song" | ⏳ |
 | 06 | Self-attention in PyTorch | A `SelfAttention` class, checked against notebook 05 | "sing a song" | ⏳ |
@@ -179,11 +179,67 @@ The Llama 3 paper rounds the vocabulary to 128,000; the config lists 128,256 row
 
 *Sources: model config files for [GPT-2](https://huggingface.co/openai-community/gpt2/blob/main/config.json), [BERT-base](https://huggingface.co/google-bert/bert-base-uncased/blob/main/config.json) and [Llama 3 8B](https://huggingface.co/NousResearch/Meta-Llama-3-8B/blob/main/config.json) (public mirror; Meta's official repository requires a login); [word2vec](https://arxiv.org/abs/1301.3781); [negative sampling](https://arxiv.org/abs/1310.4546); [Llama 3 paper](https://arxiv.org/abs/2407.21783), Table 3. Total parameter counts were computed from the layer sizes in the configs.*
 
-*Further reading: Josh Starmer, The StatQuest Illustrated Guide to Neural Networks and AI, Chapter 9.*
-
 ## 3. Positional encoding
 
-<!-- Notebook 03 -->
+📓 **Notebook:** [03_positional_encoding.ipynb](notebooks/03_positional_encoding.ipynb)
+
+### The problem: embeddings don't know the order
+
+*"dog bites man"* and *"man bites dog"* look up exactly the same three rows in the embedding table. A Transformer reads all words at once, so nothing tells it which word came first.
+Each word needs a second list of numbers that says **where** it stands. The two obvious ideas don't work well:
+
+- **Counting 0, 1, 2, …** grows without limit, until the position drowns out the word.
+- **Squeezing positions into 0…1** changes the size of a step: 0.5 in a 3-word sentence, 0.25 in a 5-word sentence.
+
+![Simple ideas fail](assets/03_simple_ideas_fail.png)
+
+### The solution: waves of different speeds
+
+Sine and cosine always stay between −1 and 1. One wave repeats, so the Transformer combines fast and slow ones ([Vaswani et al., 2017](https://arxiv.org/abs/1706.03762), Section 3.5):
+
+$$PE_{(pos,2i)} = \sin\left(\frac{pos}{10000^{2i/d}}\right) \qquad PE_{(pos,2i+1)} = \cos\left(\frac{pos}{10000^{2i/d}}\right)$$
+
+Each sine-cosine pair works like a clock hand. The fast hand separates neighbours, and the slow hand shows which round you're on:
+
+![Clock hands](assets/03_clock_hands.png)
+
+With **d = 4** numbers per word, pair 0 divides the position by 1 and pair 1 divides it by 100 (angles in radians):
+
+| Position | sin(pos) | cos(pos) | sin(pos/100) | cos(pos/100) |
+|---|---|---|---|---|
+| 0 | 0.0000 | 1.0000 | 0.0000 | 1.0000 |
+| 1 | 0.8415 | 0.5403 | 0.0100 | 0.99995 |
+| 2 | 0.9093 | −0.4161 | 0.0200 | 0.9998 |
+
+### Adding the position to the word
+
+The position is added to the embedding, number by number. *dog* is now **[1.00, 1.50]** as the first word and **[1.91, 0.08]** as the last word:
+
+![Embedding plus position](assets/03_embedding_plus_position.png)
+
+This only helps because a Transformer keeps **one row per word**. If you added all the rows into one total, both sentences would still give [1.0008, 1.1242].
+
+### Nearby positions look alike
+
+![Position patterns](assets/03_position_patterns.png)
+
+With 512 numbers per position, as in the original Transformer, position 50 is 3.71 away from position 51 and 12.82 away from position 60. The same gap gives the same distance anywhere in the text.
+
+### In real models
+
+![Three ways to handle word order](assets/03_real_models.png)
+
+| Model | Method | Positions | Learned numbers |
+|---|---|---|---|
+| Transformer (base) | fixed waves | no fixed limit | 0 |
+| BERT-base | learned table | 512 | 512 × 768 = 393,216 |
+| GPT-2 (small) | learned table | 1,024 | 1,024 × 768 = 786,432 |
+| Llama 3 8B | RoPE (rotation), θ = 500,000 | configured for 8,192 | 0 |
+
+**Calculation:** GPT-2's position table is **786,432 / 124,439,808 = 0.63%** of the whole model. It's cheap, but it has no row for position 1,024, so GPT-2 can't read a longer text in one go.
+In the original paper, fixed waves and a learned table worked equally well (BLEU 25.8 and 25.7).
+
+*Sources: [Transformer](https://arxiv.org/abs/1706.03762) (§3.5, Table 3 row E); [RoPE](https://arxiv.org/abs/2104.09864); [Llama 3 paper](https://arxiv.org/abs/2407.21783), Table 3; model config files for [GPT-2](https://huggingface.co/openai-community/gpt2/blob/main/config.json), [BERT-base](https://huggingface.co/google-bert/bert-base-uncased/blob/main/config.json) and [Llama 3 8B](https://huggingface.co/NousResearch/Meta-Llama-3-8B/blob/main/config.json) (public mirror).*
 
 ## 4. Similarity, softmax and Q/K/V
 
