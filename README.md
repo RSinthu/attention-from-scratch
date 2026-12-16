@@ -25,7 +25,7 @@ Work through the notebooks in order. Each one builds on the one before.
 | 02 | [Word embeddings](notebooks/02_word_embeddings.ipynb) | Turning words into numbers | "coffee is hot", "tea is hot" | ✅ |
 | 03 | [Positional encoding](notebooks/03_positional_encoding.ipynb) | Keeping track of word order | "dog bites man" vs "man bites dog" | ✅ |
 | 04 | [Similarity, softmax and Q/K/V](notebooks/04_similarity_softmax_qkv.ipynb) | Dot product, cosine similarity, softmax, √d_k; query, key, value | a library search | ✅ |
-| 05 | Self-attention by hand | The full matrix math step by step, plus the residual connection | "sing a song" | ⏳ |
+| 05 | [Self-attention by hand](notebooks/05_self_attention_by_hand.ipynb) | The full matrix math step by step, plus the residual connection | "sing a song" | ✅ |
 | 06 | Self-attention in PyTorch | A `SelfAttention` class, checked against notebook 05 | "sing a song" | ⏳ |
 | 07 | Masked self-attention | Hiding future words | "sing a song" | ⏳ |
 | 08 | Cross-attention | Connecting an encoder and a decoder; teacher forcing | "I like cats" → "Me gustan los gatos" | ⏳ |
@@ -321,7 +321,55 @@ def attention(Q, K, V):
 
 ## 5. Self-attention by hand
 
-<!-- Notebook 05 -->
+📓 **Notebook:** [05_self_attention_by_hand.ipynb](notebooks/05_self_attention_by_hand.ipynb)
+
+### What makes it *self*-attention
+
+In the library example, the query came from a reader and the keys and values came from books. In **self-attention**, all three come from the **same sentence**. In *"sing a song"*, the word *sing* looks at every word, including itself:
+
+![Self-attention idea](assets/05_self_attention_idea.png)
+
+### From one input to query, key and value
+
+Each input is multiplied by three **weight matrices**, W_Q, W_K and W_V. They are learned during training and shared by all words:
+
+![Query, key and value from one input](assets/05_query_key_value.png)
+
+### One word by hand
+
+The query of *sing* is [1, 1]. Each key has 2 numbers, so the scores are divided by √2 = 1.414:
+
+| Word | Key | Score | Scaled | Softmax | Value |
+|---|---|---|---|---|---|
+| sing | [0, −1] | −1 | −0.71 | 14.0% | [0, 1] |
+| a | [1, −1] | 0 | 0 | 28.4% | [2, 1] |
+| song | [1, 0] | 1 | 0.71 | **57.6%** | [2, 0] |
+
+**Output for *sing*:** 0.140·[0, 1] + 0.284·[2, 1] + 0.576·[2, 0] = **[1.72, 0.42]**
+
+### All words at once
+
+Matrices do the same for every word in one go. Each row belongs to the word that asks:
+
+![Self-attention with matrices](assets/05_matrix_form.png)
+
+The output really depends on the sentence. Replace *song* with *solo*, and the output for *sing* changes, although its own input stays the same.
+
+### The residual connection
+
+*sing* gives only 14.0% to itself, so it could lose its own meaning. Adding the input back fixes that. The idea comes from [ResNet](https://arxiv.org/abs/1512.03385) (2015):
+
+![Residual connection](assets/05_residual.png)
+
+### In real models
+
+Every word is compared with every word, so *n* words need *n* × *n* scores:
+
+![The cost grows with the square of the length](assets/05_cost_grows.png)
+
+**Calculation:** BERT-base reads up to 512 tokens, so one head calculates 512 × 512 = **262,144** scores. With 12 layers × 12 heads = 144 heads, that makes 262,144 × 144 = **37,748,736** scores for one full-length text.
+
+*Sources: [Transformer](https://arxiv.org/abs/1706.03762) (§3.1, §3.2.1, §3.2.3), [ResNet](https://arxiv.org/abs/1512.03385), [BERT-base config](https://huggingface.co/google-bert/bert-base-uncased/blob/main/config.json).*
 
 ## 6. Self-attention in PyTorch
 
