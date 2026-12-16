@@ -24,7 +24,7 @@ Work through the notebooks in order. Each one builds on the one before.
 | 01 | [The big picture](notebooks/01_big_picture.ipynb) | Why attention was invented; the three building blocks | "I miss you" → "Tu me manques" | ✅ |
 | 02 | [Word embeddings](notebooks/02_word_embeddings.ipynb) | Turning words into numbers | "coffee is hot", "tea is hot" | ✅ |
 | 03 | [Positional encoding](notebooks/03_positional_encoding.ipynb) | Keeping track of word order | "dog bites man" vs "man bites dog" | ✅ |
-| 04 | Similarity, softmax and Q/K/V | Dot product, cosine similarity, softmax, √d_k; query, key, value | a library catalog search | ⏳ |
+| 04 | [Similarity, softmax and Q/K/V](notebooks/04_similarity_softmax_qkv.ipynb) | Dot product, cosine similarity, softmax, √d_k; query, key, value | a library search | ✅ |
 | 05 | Self-attention by hand | The full matrix math step by step, plus the residual connection | "sing a song" | ⏳ |
 | 06 | Self-attention in PyTorch | A `SelfAttention` class, checked against notebook 05 | "sing a song" | ⏳ |
 | 07 | Masked self-attention | Hiding future words | "sing a song" | ⏳ |
@@ -243,7 +243,81 @@ In the original paper, fixed waves and a learned table worked equally well (BLEU
 
 ## 4. Similarity, softmax and Q/K/V
 
-<!-- Notebook 04 -->
+📓 **Notebook:** [04_similarity_softmax_qkv.ipynb](notebooks/04_similarity_softmax_qkv.ipynb)
+
+### Query, key and value
+
+Imagine asking a library for *"a funny book about space"*. You compare your request with the catalogue cards, but you take home the contents of the books:
+
+| Name | In the library | In a Transformer |
+|---|---|---|
+| **Query** | your request | what this word is looking for |
+| **Key** | the catalogue card | what a word offers, used for matching |
+| **Value** | the contents | the information a word passes on |
+
+A Python dictionary needs an exact match and returns one result. In attention, every book gets a share, and better matches get a bigger one:
+
+![Dictionary lookup vs attention](assets/04_lookup_vs_attention.png)
+
+### The dot product measures the match
+
+Number 1 means *in space (+) or on Earth (−)*, and number 2 means *funny (+) or serious (−)*. The query is **[1, 1]**. Multiply the matching numbers and add them up:
+
+| Book | Key | Dot product | Meaning |
+|---|---|---|---|
+| Moon Jokes | [1, 0.5] | 1 + 0.5 = **1.5** | similar |
+| Rocket Manual | [1, −1] | 1 − 1 = **0** | the two numbers cancel out |
+| Ancient Rome | [−1, −0.5] | −1 − 0.5 = **−1.5** | opposite |
+
+**Cosine similarity** divides the dot product by the lengths of both lists, so only the direction counts. Doubling a key doubles its dot product but leaves its cosine unchanged:
+
+![Dot product and cosine similarity](assets/04_dot_product.png)
+
+Transformers use the dot product because it's simple and fast.
+
+### Softmax turns scores into percentages
+
+![Softmax in three steps](assets/04_softmax_steps.png)
+
+Simply picking the winner (ArgMax) would ignore the other books, and the model couldn't learn from it. If Rocket Manual's score rises from 0 to 0.1, ArgMax doesn't change at all, while softmax moves from 17.5% to 19.0%.
+
+### The weighted mix
+
+The percentages come from the **keys**, but they are applied to the **values**:
+
+![Weighted mix](assets/04_weighted_mix.png)
+
+### Why divide by √d_k?
+
+d_k is how many numbers each query and key has. With more numbers, the dot products get larger: their typical size is √d_k. Large scores make softmax behave like ArgMax, so the model learns very slowly. Dividing by √d_k prevents this:
+
+![Scaling by the square root of d_k](assets/04_scaling.png)
+
+### The complete formula
+
+![The attention formula](assets/04_attention_formula.png)
+
+```python
+def attention(Q, K, V):
+    d_k = K.shape[-1]
+    scores = Q @ K.T / d_k ** 0.5              # 1. match   2. scale
+    weights = torch.softmax(scores, dim=-1)    # 3. percentages
+    return weights @ V, weights                # 4. mix
+```
+
+### In real models
+
+| Model | Numbers per word | Heads | d_k | Scores are divided by |
+|---|---|---|---|---|
+| Transformer (base) | 512 | 8 | 64 | 8 |
+| BERT-base, GPT-2 (small) | 768 | 12 | 64 | 8 |
+| GPT-3 | 12,288 | 96 | 128 | 11.31 |
+| Llama 3 8B | 4,096 | 32 | 128 | 11.31 |
+| Llama 3 405B | 16,384 | 128 | 128 | 11.31 |
+
+**Calculation:** d_k = numbers per word / heads, so Llama 3 405B has 16,384 / 128 = 128 and divides by √128 = 11.31. It uses 32× more numbers per word than the original Transformer, but its d_k is only 2× larger. Bigger models mostly add more heads.
+
+*Sources: [Transformer](https://arxiv.org/abs/1706.03762) (§3.2, §3.2.1, Table 3), [BERT](https://arxiv.org/abs/1810.04805) (§3), [GPT-3](https://arxiv.org/abs/2005.14165) (Table 2.1), [Llama 3](https://arxiv.org/abs/2407.21783) (Table 3), [GPT-2 config](https://huggingface.co/openai-community/gpt2/blob/main/config.json).*
 
 ## 5. Self-attention by hand
 
