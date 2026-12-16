@@ -26,7 +26,7 @@ Work through the notebooks in order. Each one builds on the one before.
 | 03 | [Positional encoding](notebooks/03_positional_encoding.ipynb) | Keeping track of word order | "dog bites man" vs "man bites dog" | ✅ |
 | 04 | [Similarity, softmax and Q/K/V](notebooks/04_similarity_softmax_qkv.ipynb) | Dot product, cosine similarity, softmax, √d_k; query, key, value | a library search | ✅ |
 | 05 | [Self-attention by hand](notebooks/05_self_attention_by_hand.ipynb) | The full matrix math step by step, plus the residual connection | "sing a song" | ✅ |
-| 06 | Self-attention in PyTorch | A `SelfAttention` class, checked against notebook 05 | "sing a song" | ⏳ |
+| 06 | [Self-attention in PyTorch](notebooks/06_self_attention_pytorch.ipynb) | A `SelfAttention` class, checked against notebook 05 | "sing a song" | ✅ |
 | 07 | Masked self-attention | Hiding future words | "sing a song" | ⏳ |
 | 08 | Cross-attention | Connecting an encoder and a decoder; teacher forcing | "I like cats" → "Me gustan los gatos" | ⏳ |
 | 09 | Multi-head attention | Several attention heads in parallel | "sing a song" | ⏳ |
@@ -373,7 +373,57 @@ Every word is compared with every word, so *n* words need *n* × *n* scores:
 
 ## 6. Self-attention in PyTorch
 
-<!-- Notebook 06 -->
+📓 **Notebook:** [06_self_attention_pytorch.ipynb](notebooks/06_self_attention_pytorch.ipynb)
+
+### The class
+
+A real model has to **learn** its weight matrices. In PyTorch, three `nn.Linear` layers store them, and the rest is the arithmetic from section 5:
+
+![Inside the SelfAttention class](assets/06_class_structure.png)
+
+```python
+class SelfAttention(nn.Module):
+    def __init__(self, d_model):
+        super().__init__()
+        self.W_Q = nn.Linear(d_model, d_model, bias=False)
+        self.W_K = nn.Linear(d_model, d_model, bias=False)
+        self.W_V = nn.Linear(d_model, d_model, bias=False)
+
+    def forward(self, x):
+        Q, K, V = self.W_Q(x), self.W_K(x), self.W_V(x)
+        scores = Q @ K.transpose(-2, -1) / K.shape[-1] ** 0.5    # match and scale
+        weights = torch.softmax(scores, dim=-1)                  # softmax, row by row
+        return weights @ V                                       # mix
+```
+
+### The transpose trap
+
+`nn.Linear` stores its matrix **flipped**. If you copy the weights from section 5 in without flipping them first, *sing* gets [0.60, 1.20] instead of [1.72, 0.42]. There's no error message, because a flipped square matrix has the same shape:
+
+![The transpose trap](assets/06_transpose_trap.png)
+
+With `.T`, the class gives exactly the numbers calculated by hand, and so does PyTorch's built-in `F.scaled_dot_product_attention`.
+
+### Several sentences at once
+
+The same class handles a whole batch. Each word still only looks at words in its own sentence:
+
+![A batch of two sentences](assets/06_batch.png)
+
+### In real models
+
+Real models use a fourth matrix, W_O, which combines several heads (section 9). All four have the size d_model × d_model:
+
+![Attention weights in one BERT layer](assets/06_bert_attention_weights.png)
+
+| Model | Numbers per word | Attention weights per layer | Layers | All layers |
+|---|---|---|---|---|
+| BERT-base, GPT-2 (small) | 768 | 4 × 768² = 2,359,296 | 12 | 28,311,552 |
+| GPT-3 | 12,288 | 4 × 12,288² = 603,979,776 | 96 | 57,982,058,496 |
+
+**Calculation:** in BERT-base, attention makes up 28,311,552 / 109,482,240 ≈ **26%** of all parameters. In GPT-3, it's about 58 billion of 175 billion, or a **third**. (Biases are left out.)
+
+*Sources: PyTorch documentation for [nn.Linear](https://docs.pytorch.org/docs/stable/generated/torch.nn.Linear.html) and [scaled_dot_product_attention](https://docs.pytorch.org/docs/stable/generated/torch.nn.functional.scaled_dot_product_attention.html), [Transformer](https://arxiv.org/abs/1706.03762) (§3.2.2), [GPT-3](https://arxiv.org/abs/2005.14165) (Table 2.1), config files for [BERT-base](https://huggingface.co/google-bert/bert-base-uncased/blob/main/config.json) and [GPT-2](https://huggingface.co/openai-community/gpt2/blob/main/config.json).*
 
 ## 7. Masked self-attention
 
