@@ -27,7 +27,7 @@ Work through the notebooks in order. Each one builds on the one before.
 | 04 | [Similarity, softmax and Q/K/V](notebooks/04_similarity_softmax_qkv.ipynb) | Dot product, cosine similarity, softmax, √d_k; query, key, value | a library search | ✅ |
 | 05 | [Self-attention by hand](notebooks/05_self_attention_by_hand.ipynb) | The full matrix math step by step, plus the residual connection | "sing a song" | ✅ |
 | 06 | [Self-attention in PyTorch](notebooks/06_self_attention_pytorch.ipynb) | A `SelfAttention` class, checked against notebook 05 | "sing a song" | ✅ |
-| 07 | Masked self-attention | Hiding future words | "sing a song" | ⏳ |
+| 07 | [Masked self-attention](notebooks/07_masked_self_attention.ipynb) | Hiding future words | "sing a song" | ✅ |
 | 08 | Cross-attention | Connecting an encoder and a decoder; teacher forcing | "I like cats" → "Me gustan los gatos" | ⏳ |
 | 09 | Multi-head attention | Several attention heads in parallel | "sing a song" | ⏳ |
 | 10 | A full transformer layer | Residuals, layer norm, feed-forward, stacking, output layer | "sing a song" | ⏳ |
@@ -427,7 +427,48 @@ Real models use a fourth matrix, W_O, which combines several heads (section 9). 
 
 ## 7. Masked self-attention
 
-<!-- Notebook 07 -->
+📓 **Notebook:** [07_masked_self_attention.ipynb](notebooks/07_masked_self_attention.ipynb)
+
+### Why hide words?
+
+Models like GPT learn by **predicting the next word**. During training they read the whole sentence at once, so without protection they could simply look at the answer:
+
+![One sentence, three predictions](assets/07_why_hide.png)
+
+**The rule:** a word may look at itself and at earlier words, but never at later ones.
+
+### The mask
+
+Add **−∞** to the scores of later words **before** the softmax. Because e^(−∞) = 0, they get exactly 0%:
+
+![Adding the mask before the softmax](assets/07_mask_steps.png)
+
+**By hand, for *a*:** the scores −0.71, −0.71, −∞ become 50%, 50%, 0%. The output is 0.5·[0, 1] + 0.5·[2, 1] = **[1, 1]**.
+
+Why not 0? Because e^0 = 1, so the word would still get a share. The score of *a* for *song* already is 0, and *song* got 50.3% without the mask.
+
+In code, it's one extra step:
+
+```python
+hide = torch.triu(torch.ones(n, n), diagonal=1).bool()    # True = a later word
+scores = scores.masked_fill(hide, float("-inf"))
+```
+
+### Proof that nobody peeks
+
+Replace *song* with *solo*. With a mask, the outputs of *sing* and *a* don't change:
+
+![Replacing the last word, with and without a mask](assets/07_no_peeking.png)
+
+### In real models
+
+![Self-attention with and without a mask](assets/07_masked_or_not.png)
+
+BERT reads finished texts, so it needs no such mask. GPT and Llama write texts, so they always use one.
+
+**Calculation:** GPT-2 reads up to 1,024 tokens, which gives 1,024² = 1,048,576 scores per head. The mask hides 1,024 × 1,023 / 2 = **523,776** of them, or about **half**.
+
+*Sources: [Transformer](https://arxiv.org/abs/1706.03762) (§3.1, §3.2.3), [BERT](https://arxiv.org/abs/1810.04805), [T5](https://arxiv.org/abs/1910.10683), [GPT-2 config](https://huggingface.co/openai-community/gpt2/blob/main/config.json).*
 
 ## 8. Cross-attention (encoder-decoder attention)
 
