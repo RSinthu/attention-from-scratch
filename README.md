@@ -28,7 +28,7 @@ Work through the notebooks in order. Each one builds on the one before.
 | 05 | [Self-attention by hand](notebooks/05_self_attention_by_hand.ipynb) | The full matrix math step by step, plus the residual connection | "sing a song" | ✅ |
 | 06 | [Self-attention in PyTorch](notebooks/06_self_attention_pytorch.ipynb) | A `SelfAttention` class, checked against notebook 05 | "sing a song" | ✅ |
 | 07 | [Masked self-attention](notebooks/07_masked_self_attention.ipynb) | Hiding future words | "sing a song" | ✅ |
-| 08 | Cross-attention | Connecting an encoder and a decoder; teacher forcing | "I like cats" → "Me gustan los gatos" | ⏳ |
+| 08 | [Cross-attention](notebooks/08_cross_attention.ipynb) | Connecting an encoder and a decoder; teacher forcing | "I like cats" → "Me gustan los gatos" | ✅ |
 | 09 | Multi-head attention | Several attention heads in parallel | "sing a song" | ⏳ |
 | 10 | A full transformer layer | Residuals, layer norm, feed-forward, stacking, output layer | "sing a song" | ⏳ |
 | 11 | Decoder-only transformers | How GPT and Llama learn and generate text | weekday names | ⏳ |
@@ -472,7 +472,55 @@ BERT reads finished texts, so it needs no such mask. GPT and Llama write texts, 
 
 ## 8. Cross-attention (encoder-decoder attention)
 
-<!-- Notebook 08 -->
+📓 **Notebook:** [08_cross_attention.ipynb](notebooks/08_cross_attention.ipynb)
+
+### Two sentences instead of one
+
+To translate, the original Transformer uses two parts. The **encoder** reads the English sentence, and the **decoder** writes the Spanish one. **Cross-attention** lets the decoder look back at the English words:
+
+![Cross-attention connects the encoder and the decoder](assets/08_encoder_decoder.png)
+
+| | Queries from | Keys and values from |
+|---|---|---|
+| Self-attention | the sentence | the same sentence |
+| **Cross-attention** | the **decoder** | the **encoder** |
+
+The formula doesn't change.
+
+### One word by hand
+
+The decoder has read *Me* and should write *gustan*:
+
+![The calculation for one word](assets/08_one_word.png)
+
+*gustan* gets its meaning from *like* (62.0%). It also looks at *cats* (30.6%), because the verb is plural: "Me gust**a** el gato", but "Me gust**an** los gatos".
+
+### The whole translation
+
+![Where the decoder looks while it writes](assets/08_translation_heatmap.png)
+
+There are 4 rows and 3 columns, because the two sentences can have different lengths. There's no mask either: the English sentence is already finished, so looking at all of it isn't cheating.
+
+### Teacher forcing
+
+During training, the decoder reads the **correct** translation, shifted by one position, even if its own prediction was wrong:
+
+![Teacher forcing](assets/08_teacher_forcing.png)
+
+In real use, it reads the words it has written itself.
+
+### In real models
+
+![Three kinds of attention](assets/08_three_kinds.png)
+
+- **Original Transformer:** each of its 6 decoder layers has its own cross-attention.
+- **T5:** the same idea for translating, summarising and answering questions.
+- **Stable Diffusion:** the queries come from the picture, and the keys and values from your text.
+- **GPT, Llama and BERT** have only one part, so they have no cross-attention.
+
+**Calculation:** T5-base translates 20 English tokens into 25 Spanish tokens. That's 25 × 20 = 500 scores per head. With 12 layers of 12 heads, it makes **72,000** scores.
+
+*Sources: [Transformer](https://arxiv.org/abs/1706.03762) (§3.1, §3.2.3), [T5](https://arxiv.org/abs/1910.10683), [T5-base config](https://huggingface.co/google-t5/t5-base/blob/main/config.json), [Latent Diffusion](https://arxiv.org/abs/2112.10752).*
 
 ## 9. Multi-head attention
 
