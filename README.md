@@ -29,10 +29,10 @@ Work through the notebooks in order. Each one builds on the one before.
 | 06 | [Self-attention in PyTorch](notebooks/06_self_attention_pytorch.ipynb) | A `SelfAttention` class, checked against notebook 05 | "sing a song" | ✅ |
 | 07 | [Masked self-attention](notebooks/07_masked_self_attention.ipynb) | Hiding future words | "sing a song" | ✅ |
 | 08 | [Cross-attention](notebooks/08_cross_attention.ipynb) | Connecting an encoder and a decoder; teacher forcing | "I like cats" → "Me gustan los gatos" | ✅ |
-| 09 | Multi-head attention | Several attention heads in parallel | "sing a song" | ⏳ |
-| 10 | A full transformer layer | Residuals, layer norm, feed-forward, stacking, output layer | "sing a song" | ⏳ |
-| 11 | Decoder-only transformers | How GPT and Llama learn and generate text | weekday names | ⏳ |
-| 12 | Encoder-only transformers | How BERT understands and classifies text | movie reviews | ⏳ |
+| 09 | [Multi-head attention](notebooks/09_multi_head_attention.ipynb) | Several attention heads in parallel | "sing a song" | ✅ |
+| 10 | [A full transformer layer](notebooks/10_transformer_layer.ipynb) | Residuals, layer norm, feed-forward, stacking, output layer | "sing a song" | ✅ |
+| 11 | [Decoder-only transformers](notebooks/11_decoder_only.ipynb) | How GPT and Llama learn and generate text | weekday names | ✅ |
+| 12 | [Encoder-only transformers](notebooks/12_encoder_only.ipynb) | How BERT understands and classifies text | movie reviews | ✅ |
 
 ## 1. The big picture
 
@@ -524,24 +524,213 @@ In real use, it reads the words it has written itself.
 
 ## 9. Multi-head attention
 
-<!-- Notebook 09 -->
+📓 **Notebook:** [09_multi_head_attention.ipynb](notebooks/09_multi_head_attention.ipynb)
+
+### Why more than one head?
+
+Words are connected in several ways at once. In *"sing a song"*, *song* belongs to *sing* (what is sung) and to *a* (its article). One attention calculation has to squeeze both into one row of percentages. **Multi-head attention** runs several side by side, and each **head** can look for something different:
+
+![Two heads look at the same sentence in two ways](assets/09_two_heads.png)
+
+In real models, the heads learn their jobs by themselves. Researchers found a head in BERT that links objects to their verbs (right in 86.8% of cases) and one that links articles to their nouns (94.3%).
+
+### The steps
+
+![Multi-head attention with two heads](assets/09_multi_head_steps.png)
+
+1. Every head reads the whole sentence with its **own** $W_Q$, $W_K$ and $W_V$.
+2. Each head calculates attention by itself. With 4 numbers per word and 2 heads, each head works with 4 / 2 = 2 numbers.
+3. The results are **joined** side by side.
+4. A last matrix, $W_O$, **mixes** the heads.
+
+Real code does it faster: one big matrix for all heads, then a split. The numbers are the same.
+
+![One big matrix, then split](assets/09_split_into_heads.png)
+
+### Do more heads cost more?
+
+No, because each head is smaller. In the original Transformer, 8 heads × (512 × 64) = **262,144**, the same as one big 512 × 512 matrix. But the quality changes. The BLEU score measures translations (higher is better):
+
+| Heads | 1 | 4 | **8** | 16 | 32 |
+|---|---|---|---|---|---|
+| BLEU | 24.9 | 25.5 | **25.8** | 25.8 | 25.4 |
+
+### In real models
+
+| Model | Numbers per word | Heads | Numbers per head |
+|---|---|---|---|
+| Transformer (2017) | 512 | 8 | 64 |
+| BERT-base, GPT-2 | 768 | 12 | 64 |
+| GPT-3 | 12,288 | 96 | 128 |
+| Llama 3 8B | 4,096 | 32 | 128 |
+| Llama 3 405B | 16,384 | 128 | 128 |
+
+Llama 3 also saves memory with **grouped-query attention**: several query heads share one set of keys and values.
+
+![Grouped-query attention](assets/09_grouped_query.png)
+
+**Calculation:** Llama 3 8B has 32 query heads but only 8 sets of keys and values. Each layer needs 41,943,040 learnable numbers for attention instead of 67,108,864, and the stored keys and values take only a **quarter** of the memory.
+
+*Sources: [Transformer](https://arxiv.org/abs/1706.03762) (§3.2.2, Table 3), [What Does BERT Look At?](https://arxiv.org/abs/1906.04341), [GQA](https://arxiv.org/abs/2305.13245), [GPT-3](https://arxiv.org/abs/2005.14165), [Llama 3](https://arxiv.org/abs/2407.21783).*
 
 ## 10. A full transformer layer
 
-<!-- Notebook 10 -->
+📓 **Notebook:** [10_transformer_layer.ipynb](notebooks/10_transformer_layer.ipynb)
+
+### One layer
+
+![One transformer layer](assets/10_layer.png)
+
+- **Attention** moves information **between** words.
+- The **feed-forward network** processes it **inside** each word.
+- After each step come a **shortcut** and a **layer norm**, so many layers can be stacked.
+
+### Shortcut and layer norm
+
+The **shortcut** (or *residual connection*) adds the word's own numbers back after each step. **Layer norm** then gives them an average of 0 and a spread of 1, so they don't grow from layer to layer:
+
+![Add and normalise](assets/10_add_and_norm.png)
+
+Shortcuts matter a lot. In the notebook, 8 random words go through 12 layers. Without shortcuts, all 8 end up **the same**.
+
+### The feed-forward network
+
+Each word grows to about 4 times its size, **ReLU** sets negative numbers to 0, and the word shrinks back:
+
+![The feed-forward network](assets/10_feed_forward.png)
+
+### The full Transformer
+
+The output of a layer has the same shape as its input, so layers can be stacked. At the end, the **output layer** gives every word in the vocabulary a score, and softmax turns the scores into percentages for the next word.
+
+![The full Transformer](assets/10_full_transformer.png)
+
+### In real models
+
+| | Transformer (2017) | BERT-base | GPT-2 | Llama 3 8B |
+|---|---|---|---|---|
+| Layers | 6 + 6 | 12 | 12 | 32 |
+| Feed-forward | 512 → 2,048 | 768 → 3,072 | 768 → 3,072 | 4,096 → 14,336 |
+| Normalise | after each step | after each step | before each step | before each step |
+
+**Calculation:** one layer of BERT-base has 2,362,368 (attention) + 4,722,432 (feed-forward) + 3,072 (layer norms) = **7,087,872** learnable numbers. With 12 layers, the embeddings and a small extra layer, the total is **109,482,240**. More than half of them are in the feed-forward networks:
+
+![Where BERT's learnable numbers are](assets/10_bert_numbers.png)
+
+*Sources: [Transformer](https://arxiv.org/abs/1706.03762) (§3.1, §3.3, §3.4), [ResNet](https://arxiv.org/abs/1512.03385), [Layer Normalization](https://arxiv.org/abs/1607.06450), [Attention Is Not All You Need](https://arxiv.org/abs/2103.03404), [BERT](https://arxiv.org/abs/1810.04805), [GPT-2](https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf), [LLaMA](https://arxiv.org/abs/2302.13971), [Llama 3](https://arxiv.org/abs/2407.21783).*
 
 ## 11. Decoder-only transformers (GPT, Llama)
 
-<!-- Notebook 11 -->
+📓 **Notebook:** [11_decoder_only.ipynb](notebooks/11_decoder_only.ipynb)
+
+### Only half of a Transformer
+
+To continue a text, the decoder is enough. GPT and Llama leave out the encoder and cross-attention:
+
+![GPT keeps only the decoder](assets/11_decoder_only.png)
+
+They have just one job: **read the words so far and predict the next one**.
+
+### Training
+
+In the notebook, you train a tiny model on the days of the week. The first word gives the direction, *forward* or *backward*, so the model has to look back to know what comes next:
+
+![One training sentence](assets/11_training.png)
+
+The correct answers are already in the text, shifted by one word. After a few seconds of training, the model lists all days correctly:
+
+```
+forward friday      -> saturday sunday <EOS>
+backward friday     -> thursday wednesday tuesday monday <EOS>
+```
+
+Its **loss** stops at 0.39 and not at 0, because nobody can know which day follows *backward*. Real text is like that too.
+
+### Writing text
+
+The model predicts one word, adds it to the input, and starts again:
+
+![Each new word becomes part of the input](assets/11_generation_loop.png)
+
+**Greedy** choice always takes the most likely word. **Sampling** draws at random, and the **temperature** sets how much risk to take:
+
+![Temperature](assets/11_temperature.png)
+
+### In real models
+
+| | Tiny model | GPT-2 (small) | GPT-3 | Llama 3 8B |
+|---|---|---|---|---|
+| Layers | 1 | 12 | 96 | 32 |
+| Learnable numbers | 13,610 | 124 million | 175 billion | 8 billion |
+| Reads at most | 8 words | 1,024 tokens | 2,048 tokens | 8,192 tokens |
+
+While they write, these models store the keys and values of all earlier words in the **KV cache**, so they don't have to calculate them again:
+
+![The KV cache](assets/11_kv_cache.png)
+
+**Calculation:** Llama 3 8B stores 32 layers × 8 sets × 128 numbers × 2 (keys and values) × 2 bytes = **131,072 bytes** per token. For 8,192 tokens, that's exactly **1 GiB**.
+
+*Sources: [GPT-2](https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf), [GPT-3](https://arxiv.org/abs/2005.14165), [Llama 3](https://arxiv.org/abs/2407.21783), [Llama 3 8B config](https://huggingface.co/NousResearch/Meta-Llama-3-8B/blob/main/config.json), [sampling and temperature](https://arxiv.org/abs/1904.09751).*
 
 ## 12. Encoder-only transformers (BERT)
 
-<!-- Notebook 12 -->
+📓 **Notebook:** [12_encoder_only.ipynb](notebooks/12_encoder_only.ipynb)
+
+### Understanding instead of writing
+
+Is this review positive? Which article fits my search? Such tasks need no new text, so the encoder is enough. **BERT** reads the whole text at once, without a mask for later words:
+
+![BERT reads the whole text at once](assets/12_encoder_only.png)
+
+The special **`[CLS]`** token at the start collects information from all words. Its output stands for the whole text.
+
+### Why both sides matter
+
+![Which word is missing?](assets/12_both_sides.png)
+
+### Two steps of training
+
+![BERT learns in two steps](assets/12_two_steps.png)
+
+1. **Pre-training:** hidden words have to be found. The answers are already in the text, so no labels are needed.
+2. **Fine-tuning:** the encoder is kept, and a small new output layer learns the real task.
+
+In the notebook, you train a tiny BERT on movie reviews such as *"the plot was not bad"*. On reviews it has never seen, it gets 9 of 10 right.
+
+### In real models
+
+- **BERT** was trained on about 3.3 billion words. 15% of the tokens had to be predicted: 80% of those were replaced with `[MASK]`, 10% with a random word, and 10% stayed unchanged.
+- **Sentence-BERT** turns each sentence into one list of numbers, which makes it fast to search by meaning.
+- **ModernBERT** (2024) reads up to 8,192 tokens instead of 512.
+
+**Calculation:** to classify reviews as positive or negative, BERT-base needs only 768 × 2 = **1,536** new learnable numbers. The other 109,482,240 are already trained.
+
+*Sources: [BERT](https://arxiv.org/abs/1810.04805) (§3.1, §4.1), [Sentence-BERT](https://arxiv.org/abs/1908.10084), [ModernBERT](https://arxiv.org/abs/2412.13663).*
 
 ## Summary: attention types and architectures
 
-<!-- Comparison table. -->
+### Three kinds of attention
+
+| | Queries from | Keys and values from | Mask | Notebook |
+|---|---|---|---|---|
+| **Self-attention** | the text | the same text | none | [05](notebooks/05_self_attention_by_hand.ipynb), [06](notebooks/06_self_attention_pytorch.ipynb) |
+| **Masked self-attention** | the text | the same text | hides later words | [07](notebooks/07_masked_self_attention.ipynb) |
+| **Cross-attention** | the decoder | the encoder | none | [08](notebooks/08_cross_attention.ipynb) |
+
+All three use the same formula, and real models run each of them with several heads ([09](notebooks/09_multi_head_attention.ipynb)).
+
+### Three families of transformers
+
+![The three families of transformers](assets/12_three_families.png)
+
+| | Encoder-only | Decoder-only | Encoder-decoder |
+|---|---|---|---|
+| Sees | both sides | only earlier words | input: both sides, output: earlier words |
+| Learns by | filling in gaps | predicting the next word | writing the correct output |
+| Good at | understanding: classify, search | writing: chat, code | turning one text into another: translate, summarise |
+| Examples | BERT, ModernBERT | GPT, Llama | Transformer (2017), T5 |
+| Notebook | [12](notebooks/12_encoder_only.ipynb) | [11](notebooks/11_decoder_only.ipynb) | [08](notebooks/08_cross_attention.ipynb), [10](notebooks/10_transformer_layer.ipynb) |
 
 ## Acknowledgements
 
-<!-- Credit to the course this study is based on. -->
+This project is built on the work of the researchers whose papers are listed under each section, above all *[Attention Is All You Need](https://arxiv.org/abs/1706.03762)* by Vaswani et al. (2017).
